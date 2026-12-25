@@ -3,6 +3,8 @@ services:
   portal-builder:
     build: .
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:4300:4300"
     environment:
       - SERVICE_URL_PORTAL_BUILDER_4300           # Coolify assigns the domain and routes it to port 4300
       - ADMIN_USER=${ADMIN_USER:-admin}
