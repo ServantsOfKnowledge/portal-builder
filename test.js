@@ -163,3 +163,13 @@ console.log('ok');
   assert.match(aboutHtml({ authorName: 'Kuvempu', authorUrl: 'https://k.org', authorBio: 'Poet.' }, './img/a.jpg'), /<a href="https:\/\/k\.org\/?"[^>]*><img src="\.\/img\/a\.jpg"[\s\S]*<h2><a href="https:\/\/k\.org\/?"[^>]*>Kuvempu/);
 }
 console.log('ok');
+
+// session cookie: a fresh one is accepted, a tampered or garbage one is not
+{
+  const { hasSession, mkSession } = require('./server');
+  const ok = mkSession();
+  assert(hasSession('a=1; pb_session=' + ok));
+  assert(!hasSession('pb_session=' + ok.slice(0, -1) + (ok.endsWith('0') ? '1' : '0')));
+  assert(!hasSession('pb_session=9999999999999.deadbeef') && !hasSession('') && !hasSession(undefined));
+}
+console.log('ok');

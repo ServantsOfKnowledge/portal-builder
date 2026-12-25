@@ -60,6 +60,7 @@
   <button class="item new" id="newBtn">+ New portal</button>
   <button class="item new" id="ghBtn">↓ Import from GitHub</button>
   <button class="item new" id="setBtn">⚙ Settings</button>
+  <a class="item new" id="outBtn" href="/logout" hidden style="text-decoration:none;text-align:center">Sign out</a>
 </aside>
 <main><div class="wrap">
   <div id="empty">Pick a portal on the left, or create a new one.</div>
@@ -457,7 +458,7 @@ $('#delBtn').onclick = () => busy('Removing', async () => {
   cur = null; form.hidden = true; $('#empty').hidden = false; renderList();
 });
 
-let DESIGN = 0; api('GET', 'meta').then((m) => { DESIGN = m.designVersion; $('#aiBtn').hidden = !m.ai; showModernise(); renderList(); });
+let DESIGN = 0; api('GET', 'meta').then((m) => { DESIGN = m.designVersion; $('#aiBtn').hidden = !m.ai; $('#outBtn').hidden = !m.auth; showModernise(); renderList(); });
 // Link to the portal as it is live right now (the existing site before an update, the new one after a push).
 function showLive() {
   const f = readForm(), a = f.sub || f.slug, url = a && f.domain ? `https://${a}.${f.domain}/` : '';

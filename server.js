@@ -741,7 +741,7 @@ async function api(req, res, url) {
     const st = settings(), k = aiKey();
     return send(res, 200, { aiKeySet: !!k, aiKeyHint: k ? '…' + k.slice(-4) : '', aiKeySource: st.aiKey ? 'saved' : k ? 'environment' : '', aiModel: aiModel() });
   }
-  if (req.method === 'GET' && name === 'meta') return send(res, 200, { designVersion: DESIGN_VERSION, ai: !!aiKey() });
+  if (req.method === 'GET' && name === 'meta') return send(res, 200, { designVersion: DESIGN_VERSION, ai: !!aiKey(), auth: !!ADMIN_PASSWORD });
   if (req.method === 'GET' && name === 'gh') {
     try { return send(res, 200, await listPortals(url.searchParams.get('owner'))); }
     catch (e) { return send(res, 200, { error: 'Could not list repos: ' + ((e.stderr || e.message) + '').trim().slice(0, 300) }); }
@@ -845,14 +845,44 @@ async function api(req, res, url) {
   send(res, 404, { error: 'unknown endpoint' });
 }
 
+// Login page + signed session cookie (stateless: expiry.hmac, keyed from the password so changing it signs everyone out).
+const crypto = require('crypto');
+const sessKey = () => crypto.createHash('sha256').update('pb-session:' + ADMIN_PASSWORD).digest();
+const sign = (exp) => crypto.createHmac('sha256', sessKey()).update(String(exp)).digest('hex');
+const mkSession = () => { const exp = Date.now() + 7 * 864e5; return `${exp}.${sign(exp)}`; };
+function hasSession(cookie) {
+  const m = /(?:^|;\s*)pb_session=(\d+)\.([0-9a-f]+)/.exec(cookie || '');
+  return !!m && +m[1] > Date.now() && same(m[2], sign(m[1]));
+}
+const cookieFlags = (req) => `Path=/; HttpOnly; SameSite=Lax${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
+const loginPage = (err) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Portal builder</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#111;background:#fff}form{width:min(340px,88vw);text-align:center}h1{font-size:1.25rem;margin:0 0 4px}p{margin:0 0 20px;color:#666;font-size:.9rem}input{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:11px 14px;border:1px solid #ddd;border-radius:999px;font:inherit}button{width:100%;padding:11px;border:0;border-radius:999px;background:#111;color:#fff;font:inherit;cursor:pointer}.err{color:#b00020;font-size:.88rem;margin:0 0 10px}</style></head>
+<body><form method="post" action="/login"><h1>Portal builder</h1><p>Servants of Knowledge Initiative</p>${err ? '<div class="err">Wrong username or password.</div>' : ''}
+<input name="user" placeholder="Username" autocomplete="username" autofocus required><input name="password" type="password" placeholder="Password" autocomplete="current-password" required><button>Sign in</button></form></body></html>`;
+const readBody = (req) => new Promise((ok, no) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 4096) req.destroy(); }); req.on('end', () => ok(b)); req.on('error', no); });
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/health') return send(res, 200, 'ok', 'text/plain');
     if (ADMIN_PASSWORD) {
-      if (!authorized(req.headers.authorization, ADMIN_USER, ADMIN_PASSWORD)) {
-        res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="portal-builder"' });
-        return res.end('login required');
+      if (url.pathname === '/logout') { res.writeHead(302, { Location: '/login', 'Set-Cookie': `pb_session=; Max-Age=0; ${cookieFlags(req)}` }); return res.end(); }
+      if (url.pathname === '/login') {
+        if (req.method === 'POST') {
+          const f = new URLSearchParams(await readBody(req));
+          if (same(f.get('user') || '', ADMIN_USER) & same(f.get('password') || '', ADMIN_PASSWORD)) {
+            res.writeHead(302, { Location: '/', 'Set-Cookie': `pb_session=${mkSession()}; Max-Age=${7 * 86400}; ${cookieFlags(req)}` });
+            return res.end();
+          }
+          await new Promise((r) => setTimeout(r, 1000)); // slows password guessing
+          return send(res, 401, loginPage(true), 'text/html; charset=utf-8');
+        }
+        return send(res, 200, loginPage(false), 'text/html; charset=utf-8');
+      }
+      if (!hasSession(req.headers.cookie) && !authorized(req.headers.authorization, ADMIN_USER, ADMIN_PASSWORD)) {
+        if (url.pathname.startsWith('/api/')) return send(res, 401, { error: 'login required' });
+        res.writeHead(302, { Location: '/login' });
+        return res.end();
       }
     } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) {
       // No password: local-only. Blocks DNS rebinding; the JSON content-type below forces a CORS preflight.
@@ -877,4 +907,4 @@ if (require.main === module) {
   }
   server.listen(PORT, HOST, () => console.log(`portal-builder → http://${HOST}:${PORT}`));
 }
-module.exports = { orgHtml, migrateLogos, knKey, rkeys, buildLexicon, learnFrom, aiTransliterate, languagesHtml, langName, creditHtml, toScript, isRoman, extractBranding, logosHtml, aboutHtml, buildQuery, checkBooks, cleanBook, pickCollection, renderList, refreshBooks, DESIGN_VERSION, fromOldSite, build, merge, toBook, server, authorized };
+module.exports = { orgHtml, migrateLogos, knKey, rkeys, buildLexicon, learnFrom, aiTransliterate, languagesHtml, langName, creditHtml, toScript, isRoman, extractBranding, logosHtml, aboutHtml, buildQuery, checkBooks, cleanBook, pickCollection, renderList, refreshBooks, DESIGN_VERSION, fromOldSite, build, merge, toBook, server, authorized, hasSession, mkSession };
